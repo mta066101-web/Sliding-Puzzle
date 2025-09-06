@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Sliding Puzzle Game</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  body{margin:0;font-family:sans-serif;display:flex;justify-content:center;align-items:center;height:100vh;background:linear-gradient(135deg,#d4fc79,#96e6a1);}
+  .screen{display:none;flex-direction:column;align-items:center;}
+  .active{display:flex;}
+  h1{color:#2e7d32;text-shadow:2px 2px 6px rgba(0,0,0,0.2);}
+  .btn{padding:12px 20px;margin:10px;font-size:18px;border:none;border-radius:12px;color:white;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,0.2);}
+  .easy{background:linear-gradient(135deg,#4caf50,#66bb6a);}
+  .medium{background:linear-gradient(135deg,#2e7d32,#43a047);}
+  .hard{background:linear-gradient(135deg,#1b5e20,#2e7d32);}
+  .board{position:relative;background:#333;border-radius:12px;margin:10px;touch-action:none;}
+  .tile{position:absolute;display:flex;justify-content:center;align-items:center;background:linear-gradient(135deg,#4caf50,#45a049);color:white;font-weight:700;border-radius:10px;box-shadow:0 4px 10px rgba(0,0,0,0.3);transition:transform 0.09s ease;}
+  .hud{display:flex;justify-content:space-between;width:340px;margin-bottom:8px;font-weight:600;color:#fff;}
+  .controls{display:flex;gap:10px;margin-top:10px;}
+  .controls button{padding:8px 12px;border:none;border-radius:10px;cursor:pointer;background:linear-gradient(135deg,#2e7d32,#43a047);color:white;}
+  .modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);display:none;justify-content:center;align-items:center;}
+  .modal.show{display:flex;}
+  .modal-content{background:white;padding:20px;border-radius:14px;text-align:center;width:80%;max-width:300px;box-shadow:0 6px 16px rgba(0,0,0,0.3);}
+  .modal-content h2{color:#2e7d32;margin:6px 0;}
+  .modal-content button{margin-top:10px;padding:8px 12px;border:none;border-radius:8px;background:linear-gradient(135deg,#43a047,#66bb6a);color:white;cursor:pointer;}
+  #settingsPanel{position:fixed;top:20px;right:20px;width:250px;background:white;padding:12px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.2);display:none;}
+  #settingsPanel.show{display:block;}
+  #settingsPanel button{padding:6px 10px;margin-top:8px;border:none;border-radius:8px;background:linear-gradient(135deg,#43a047,#66bb6a);color:white;cursor:pointer;width:100%;}
+</style>
+</head>
+<body>
+
+<!-- Home Screen -->
+<div id="home" class="screen active">
+  <h1>Sliding Puzzle</h1>
+  <button class="btn easy" onclick="startGame(3,'Easy 😃')">Easy 😃 (3×3)</button>
+  <button class="btn medium" onclick="startGame(4,'Medium 😅')">Medium 😅 (4×4)</button>
+  <button class="btn hard" onclick="startGame(5,'Hard 😈')">Hard 😈 (5×5)</button>
+  <button class="btn" onclick="toggleSettings(true)">⚙️ Settings</button>
+</div>
+
+<!-- Game Screen -->
+<div id="game" class="screen">
+  <div class="hud">
+    <div>⏱ <span id="time">0</span>s</div>
+    <div>🎯 <span id="moves">0</span></div>
+  </div>
+  <div id="board" class="board" style="width:340px;height:340px;"></div>
+  <div class="controls">
+    <button onclick="restartGame()">🔄 Restart</button>
+    <button onclick="backHome()">🏠 Home</button>
+    <button onclick="toggleSettings(true)">⚙️ Settings</button>
+  </div>
+</div>
+
+<!-- End Modal -->
+<div id="endModal" class="modal">
+  <div class="modal-content">
+    <h2>🎉 You Win!</h2>
+    <p id="resultDifficulty">Level: —</p>
+    <p>⏱ Time: <span id="resultTime">0</span>s</p>
+    <p>🎯 Moves: <span id="resultMoves">0</span></p>
+    <button onclick="playAgain()">Play Again</button>
+    <button onclick="backHome()">Home</button>
+  </div>
+</div>
+
+<!-- Settings Panel -->
+<div id="settingsPanel">
+  <h3>Settings</h3>
+  <label>Sound
+    <input type="checkbox" id="soundToggle" checked>
+  </label>
+  <button onclick="backHome()">🏠 Home</button>
+  <button onclick="tryExit()">⛔ Exit</button>
+  <button onclick="toggleSettings(false)">Close</button>
+</div>
+
+<script>
+let SIZE = 3, TILE_COUNT = SIZE*SIZE, CELL = 340/SIZE;
+let tiles=[], tileEls={};
+let moves=0, timer=0, timerInterval=null;
+let currentDifficulty="Easy 😃";
+let soundEnabled=true, audioCtx=null;
+
+const homeEl=document.getElementById('home');
+const gameEl=document.getElementById('game');
+const boardEl=document.getElementById('board');
+const timeEl=document.getElementById('time');
+const movesEl=document.getElementById('moves');
+const endModal=document.getElementById('endModal');
+const settingsPanel=document.getElementById('settingsPanel');
+const soundToggle=document.getElementById('soundToggle');
+
+/* SETTINGS */
+soundToggle.addEventListener('change',()=>{soundEnabled=soundToggle.checked;});
+function toggleSettings(show){settingsPanel.className=show?'show':' ';}
+
+/* AUDIO */
+function ensureAudio(){if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();}
+function playTone(freq,dur=0.06){if(!soundEnabled) return;ensureAudio();audioCtx.resume().then(()=>{let o=audioCtx.createOscillator();let g=audioCtx.createGain();o.type='sine';o.frequency.value=freq;o.connect(g);g.connect(audioCtx.destination);g.gain.setValueAtTime(0.0001,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(0.12,audioCtx.currentTime+0.01);o.start(audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(0.0001,audioCtx.currentTime+dur);o.stop(audioCtx.currentTime+dur+0.02);});}
+function playMoveSound(){playTone(620);}
+function playWinSound(){playTone(660); setTimeout(()=>playTone(880),100); setTimeout(()=>playTone(1040),220);}
+
+/* GAME FUNCTIONS */
+function startGame(size,difficulty){
+  SIZE=size; TILE_COUNT=SIZE*SIZE; CELL=340/SIZE; currentDifficulty=difficulty;
+  tiles=[...Array(TILE_COUNT-1).keys()].map(x=>x+1); tiles.push("");
+  buildBoard(); shuffle(tiles); render();
+  moves=0; timer=0; movesEl.textContent=moves; timeEl.textContent=timer;
+  clearInterval(timerInterval); timerInterval=setInterval(()=>{timer++;timeEl.textContent=timer;},1000);
+  homeEl.classList.remove('active'); gameEl.classList.add('active');
+}
+
+function backHome(){clearInterval(timerInterval); gameEl.classList.remove('active'); homeEl.classList.add('active'); endModal.classList.remove('show');}
+function restartGame(){shuffle(tiles); render(); moves=0; timer=0; movesEl.textContent=moves; timeEl.textContent=timer;}
+function playAgain(){endModal.classList.remove('show'); startGame(SIZE,currentDifficulty);}
+
+function buildBoard(){boardEl.innerHTML=''; tileEls={}; for(let n=1;n<TILE_COUNT;n++){const el=document.createElement('div');el.className='tile';el.textContent=n;el.style.width=el.style.height=(CELL-6)+'px';el.style.fontSize=Math.floor(CELL/3)+'px';tileEls[n]=el;boardEl.appendChild(el);}}
+function render(){for(let n=1;n<TILE_COUNT;n++){const idx=tiles.indexOf(n);const row=Math.floor(idx/SIZE);const col=idx%SIZE;tileEls[n].style.transform=`translate(${col*CELL}px,${row*CELL}px)`;}}
+
+function moveOne(direction){
+  const emptyIndex=tiles.indexOf(""); const emptyRow=Math.floor(emptyIndex/SIZE); const emptyCol=emptyIndex%SIZE;
+  let target=-1;
+  if(direction==='left' && emptyCol<SIZE-1) target=emptyIndex+1;
+  else if(direction==='right' && emptyCol>0) target=emptyIndex-1;
+  else if(direction==='up' && emptyRow<SIZE-1) target=emptyIndex+SIZE;
+  else if(direction==='down' && emptyRow>0) target=emptyIndex-SIZE;
+  if(target!==-1){[tiles[emptyIndex],tiles[target]]=[tiles[target],tiles[emptyIndex]]; render(); moves++; movesEl.textContent=moves; playMoveSound(); checkWin();}
+}
+function checkWin(){
+  const winArray=[...Array(TILE_COUNT-1).keys()].map(x=>x+1).concat("");
+  if(JSON.stringify(tiles)===JSON.stringify(winArray)){
+    clearInterval(timerInterval);
+    document.getElementById('resultDifficulty').textContent='Level: '+currentDifficulty;
+    document.getElementById('resultTime').textContent=timer;
+    document.getElementById('resultMoves').textContent=moves;
+    endModal.classList.add('show'); playWinSound();
+  }
+}
+function shuffle(arr){for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];}}
+
+/* SWIPE */
+let startX=0,startY=0,pointerDown=false;
+boardEl.addEventListener('pointerdown',e=>{pointerDown=true; startX=e.clientX; startY=e.clientY; boardEl.setPointerCapture(e.pointerId);});
+boardEl.addEventListener('pointerup',e=>{if(!pointerDown) return; pointerDown=false; const dx=e.clientX-startX,dy=e.clientY-startY; const MIN=28;if(Math.abs(dx)>Math.abs(dy)){if(dx>MIN) moveOne('right');else if(dx<-MIN) moveOne('left');}else{if(dy>MIN) moveOne('down');else if(dy<-MIN) moveOne('up');} boardEl.releasePointerCapture(e.pointerId);});
+document.addEventListener('keydown',e=>{if(!gameEl.classList.contains('active')) return; if(e.key==='ArrowLeft') moveOne('left'); if(e.key==='ArrowRight') moveOne('right'); if(e.key==='ArrowUp') moveOne('up'); if(e.key==='ArrowDown') moveOne('down');});
+
+/* Exit attempt */
+function tryExit(){toggleSettings(false); window.close(); setTimeout(()=>{alert('Please close tab manually.');},200);}
+</script>
+</body>
+</html>
